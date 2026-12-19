@@ -1,0 +1,5 @@
+utc_date,opened,resolved,backlog_end,partial_day
+2026-12-15,1,0,1,False
+2026-12-16,1,0,2,False
+2026-12-17,3,3,2,False
+2026-12-18,4,2,4,True
