@@ -93,7 +93,7 @@ def metrics(tickets: list[Ticket], as_of: datetime) -> dict:
     durations = [hours(t.opened, t.resolved) for t in closed]
     sla_met = sum(t.resolved <= t.deadline for t in closed)
     sla_breached_closed = len(closed) - sla_met
-    # At the exact deadline an unresolved ticket has not yet exceeded its target.
+    # No instante exato do prazo, um chamado aberto ainda não ultrapassou a meta.
     sla_breached_open = sum(as_of > t.deadline for t in active)
     breached = sla_breached_closed + sla_breached_open
     assessed = len(closed) + sla_breached_open
