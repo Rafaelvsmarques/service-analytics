@@ -6,6 +6,7 @@ import csv
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
+import re
 from pathlib import Path
 from statistics import mean, median
 import sys
@@ -28,6 +29,10 @@ def timestamp(value: str) -> datetime:
         raise InputError("invalid ISO-8601 timestamp") from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise InputError("explicit time-zone offset required (Z or ±HH:MM)")
+    # datetime aceita minutos/segundos fora da faixa no offset e os normaliza.
+    offset = re.search(r"[+-]([0-9]{2})(?::?([0-9]{2}))?(?::?([0-9]{2})(?:[.,][0-9]+)?)?$", value.strip())
+    if offset and any(int(part) >= limit for part, limit in zip(offset.groups(), (24, 60, 60)) if part is not None):
+        raise InputError("invalid time-zone offset")
     return parsed.astimezone(timezone.utc)
 
 
@@ -203,10 +208,12 @@ def main():
     parser.add_argument("--export-trends", type=Path)
     args = parser.parse_args()
     try:
-        inputs = [p.resolve() for p in (args.input,)]
-        outputs = [p.resolve() for p in (args.export_json, args.export_trends) if p is not None]
-        if len(set(inputs+outputs)) != len(inputs+outputs):
-            raise InputError("input and output file paths must be distinct")
+        paths = [p.resolve() for p in (args.input, args.export_json, args.export_trends) if p is not None]
+        # Links físicos podem ter nomes distintos e ainda apontar para o mesmo arquivo.
+        for index, path in enumerate(paths):
+            for other in paths[index + 1:]:
+                if path == other or (path.exists() and other.exists() and path.samefile(other)):
+                    raise InputError("input and output file paths must be distinct")
         data = report(read_csv(args.input), timestamp(args.as_of) if args.as_of else datetime.now(timezone.utc),
                       args.trend_days)
         payload = json.dumps(data, indent=2, ensure_ascii=False)

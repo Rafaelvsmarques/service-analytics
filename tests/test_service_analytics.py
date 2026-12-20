@@ -1,5 +1,6 @@
 import csv
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -88,6 +89,12 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(InputError, "time-zone"):
             timestamp("2026-12-18T12:00:00")
 
+    def test_invalid_offset_rejected(self):
+        # fromisoformat pode normalizar +00:60 para +01:00.
+        for bad in ("2026-12-18T12:00:00+00:60", "2026-12-18T12:00:00-02:99"):
+            with self.subTest(bad=bad), self.assertRaises(InputError):
+                timestamp(bad)
+
     def test_invalid_priority(self):
         p = self.make_csv("ticket_id,priority,queue,opened_at,resolved_at\nA,P0,Net,2026-12-18T12:00:00Z,\n")
         with self.assertRaisesRegex(InputError, "line 2.*priority"):
@@ -130,6 +137,24 @@ class ValidationTests(unittest.TestCase):
                             "--export-json", str(p)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
         self.assertEqual(p.read_text(), initial)
+
+    def test_cli_rejects_hardlink_to_input_and_between_outputs(self):
+        p = self.make_csv("ticket_id,priority,queue,opened_at,resolved_at\n")
+        initial = p.read_bytes()
+        alias = p.with_name("alias.json")
+        try:
+            os.link(p, alias)
+        except OSError as exc:
+            self.skipTest(f"Filesystem does not support hardlinks: {exc}")
+        cmd = [sys.executable, str(ROOT/"service_analytics.py"), "--input", str(p)]
+        proc = subprocess.run(cmd + ["--export-json", str(alias)], capture_output=True, text=True)
+        self.assertEqual((proc.returncode, p.read_bytes()), (2, initial))
+        out = p.with_name("result.json")
+        out.write_text("prior report")
+        duplicate = out.with_name("trend.csv")
+        os.link(out, duplicate)
+        proc = subprocess.run(cmd + ["--export-json", str(out), "--export-trends", str(duplicate)], capture_output=True, text=True)
+        self.assertEqual((proc.returncode, out.read_text()), (2, "prior report"))
 
     def test_invalid_trend_days(self):
         with self.assertRaises(InputError):
